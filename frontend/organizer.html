@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Organizer Dashboard - Meeting Scheduler</title>
+    <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+<nav class="navbar">
+    <div class="navbar-brand">Meeting Scheduler</div>
+    <div class="navbar-user">
+        <span id="userName"></span>
+        <span class="badge">ORGANIZER</span>
+        <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+    </div>
+</nav>
+
+<div class="container">
+    <div id="globalAlert" class="alert hidden"></div>
+
+    <div class="card">
+        <h2>Schedule a New Meeting</h2>
+        <form id="createMeetingForm">
+            <div class="form-group">
+                <label for="title">Meeting Title</label>
+                <input type="text" id="title" required placeholder="Sprint Planning" />
+            </div>
+            <div class="form-group">
+                <label for="description">Description (Optional)</label>
+                <textarea id="description" rows="2" placeholder="Agenda or notes"></textarea>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="meetingDate">Date</label>
+                    <input type="date" id="meetingDate" required />
+                </div>
+                <div class="form-group">
+                    <label for="startTime">Start Time</label>
+                    <input type="time" id="startTime" required />
+                </div>
+                <div class="form-group">
+                    <label for="endTime">End Time</label>
+                    <input type="time" id="endTime" required />
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Assign Participants (Optional)</label>
+                <div id="createParticipantsList" class="checkbox-list">
+                    <span class="text-muted">Loading participants...</span>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary">Create Meeting</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>Assign Participants to Existing Meeting</h2>
+        <form id="assignForm">
+            <div class="form-group">
+                <label for="meetingSelect">Select Meeting</label>
+                <select id="meetingSelect" required>
+                    <option value="">-- Select a meeting --</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Select Participants to Add</label>
+                <div id="assignParticipantsList" class="checkbox-list">
+                    <span class="text-muted">Loading participants...</span>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary">Assign Selected Participants</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>All Scheduled Meetings</h2>
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Organizer</th>
+                    <th>Assigned Participants</th>
+                </tr>
+                </thead>
+                <tbody id="meetingsTableBody">
+                <tr><td colspan="5" class="text-muted">Loading meetings...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/auth.js"></script>
+<script>
+    const auth = requireRole("ORGANIZER");
+    if (auth) {
+        document.getElementById("userName").textContent = `${auth.name} (${auth.email})`;
+        loadDashboard();
+    }
+
+    let allParticipants = [];
+
+    async function loadDashboard() {
+        await Promise.all([loadParticipants(), loadMeetings()]);
+    }
+
+    async function loadParticipants() {
+        try {
+            allParticipants = await apiFetch("/users/participants");
+            renderParticipantCheckboxes("createParticipantsList", "create-p");
+            renderParticipantCheckboxes("assignParticipantsList", "assign-p");
+        } catch (err) {
+            showAlert("globalAlert", err.message, "error");
+        }
+    }
+
+    function renderParticipantCheckboxes(containerId, prefix) {
+        const container = document.getElementById(containerId);
+        if (!allParticipants.length) {
+            container.innerHTML = `<span class="text-muted">No registered participants yet.</span>`;
+            return;
+        }
+        container.innerHTML = allParticipants.map(p => `
+            <label class="checkbox-item">
+                <input type="checkbox" name="${prefix}" value="${p.id}" />
+                <span>${escapeHtml(p.name)} (${escapeHtml(p.email)})</span>
+            </label>
+        `).join("");
+    }
+
+    async function loadMeetings() {
+        try {
+            const meetings = await apiFetch("/meetings");
+            renderMeetingsTable(meetings);
+            renderMeetingSelect(meetings);
+        } catch (err) {
+            showAlert("globalAlert", err.message, "error");
+        }
+    }
+
+    function renderMeetingSelect(meetings) {
+        const select = document.getElementById("meetingSelect");
+        const current = select.value;
+        select.innerHTML = `<option value="">-- Select a meeting --</option>` +
+            meetings.map(m =>
+                `<option value="${m.id}">${escapeHtml(m.title)} (${m.meetingDate} ${m.startTime.slice(0, 5)}-${m.endTime.slice(0, 5)})</option>`
+            ).join("");
+        if (current) select.value = current;
+    }
+
+    function renderMeetingsTable(meetings) {
+        const tbody = document.getElementById("meetingsTableBody");
+        if (!meetings.length) {
+            tbody.innerHTML = `<tr><td colspan="5" class="text-muted">No meetings scheduled yet.</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = meetings.map(m => `
+            <tr>
+                <td>
+                    <strong>${escapeHtml(m.title)}</strong>
+                    ${m.description ? `<div class="text-muted">${escapeHtml(m.description)}</div>` : ""}
+                </td>
+                <td>${m.meetingDate}</td>
+                <td>${m.startTime.slice(0, 5)} - ${m.endTime.slice(0, 5)}</td>
+                <td>${escapeHtml(m.organizerName)}</td>
+                <td>
+                    ${m.participants.length
+                        ? m.participants.map(p => `<span class="participant-chip">${escapeHtml(p.name)}</span>`).join("")
+                        : `<span class="text-muted">None</span>`}
+                </td>
+            </tr>
+        `).join("");
+    }
+
+    function getCheckedIds(name) {
+        return Array.from(document.querySelectorAll(`input[name="${name}"]:checked`))
+            .map(cb => cb.value);
+    }
+
+    document.getElementById("createMeetingForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        hideAlert("globalAlert");
+
+        const payload = {
+            title: document.getElementById("title").value.trim(),
+            description: document.getElementById("description").value.trim(),
+            meetingDate: document.getElementById("meetingDate").value,
+            startTime: document.getElementById("startTime").value,
+            endTime: document.getElementById("endTime").value,
+            participantIds: getCheckedIds("create-p")
+        };
+
+        try {
+            await apiFetch("/meetings", {
+                method: "POST",
+                body: JSON.stringify(payload)
+            });
+            showAlert("globalAlert", "Meeting created successfully.", "success");
+            e.target.reset();
+            await loadMeetings();
+        } catch (err) {
+            showAlert("globalAlert", err.message, "error");
+        }
+    });
+
+    document.getElementById("assignForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        hideAlert("globalAlert");
+
+        const meetingId = document.getElementById("meetingSelect").value;
+        const participantIds = getCheckedIds("assign-p");
+        if (!meetingId) {
+            showAlert("globalAlert", "Please select a meeting.", "error");
+            return;
+        }
+        if (!participantIds.length) {
+            showAlert("globalAlert", "Please select at least one participant.", "error");
+            return;
+        }
+
+        try {
+            await apiFetch(`/meetings/${meetingId}/participants`, {
+                method: "POST",
+                body: JSON.stringify({ participantIds })
+            });
+            showAlert("globalAlert", "Participants assigned successfully.", "success");
+            document.querySelectorAll('input[name="assign-p"]:checked').forEach(cb => cb.checked = false);
+            await loadMeetings();
+        } catch (err) {
+            showAlert("globalAlert", err.message, "error");
+        }
+    });
+
+    function escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+</script>
+</body>
+</html>

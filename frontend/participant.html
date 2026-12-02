@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Participant Dashboard - Meeting Scheduler</title>
+    <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+<nav class="navbar">
+    <div class="navbar-brand">Meeting Scheduler</div>
+    <div class="navbar-user">
+        <span id="userName"></span>
+        <span class="badge">PARTICIPANT</span>
+        <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+    </div>
+</nav>
+
+<div class="container">
+    <div id="globalAlert" class="alert hidden"></div>
+
+    <div class="card">
+        <h2>My Invited Meetings</h2>
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Organizer</th>
+                    <th>Participants</th>
+                </tr>
+                </thead>
+                <tbody id="myMeetingsBody">
+                <tr><td colspan="5" class="text-muted">Loading your meetings...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/auth.js"></script>
+<script>
+    const auth = requireRole("PARTICIPANT");
+    if (auth) {
+        document.getElementById("userName").textContent = `${auth.name} (${auth.email})`;
+        loadMyMeetings();
+    }
+
+    async function loadMyMeetings() {
+        try {
+            const meetings = await apiFetch("/meetings/my");
+            const tbody = document.getElementById("myMeetingsBody");
+            if (!meetings.length) {
+                tbody.innerHTML = `<tr><td colspan="5" class="text-muted">You are not invited to any meetings yet.</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = meetings.map(m => `
+                <tr>
+                    <td>
+                        <strong>${escapeHtml(m.title)}</strong>
+                        ${m.description ? `<div class="text-muted">${escapeHtml(m.description)}</div>` : ""}
+                    </td>
+                    <td>${m.meetingDate}</td>
+                    <td>${m.startTime.slice(0, 5)} - ${m.endTime.slice(0, 5)}</td>
+                    <td>${escapeHtml(m.organizerName)}</td>
+                    <td>
+                        ${m.participants.map(p => `<span class="participant-chip">${escapeHtml(p.name)}</span>`).join("")}
+                    </td>
+                </tr>
+            `).join("");
+        } catch (err) {
+            showAlert("globalAlert", err.message, "error");
+        }
+    }
+
+    function escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+</script>
+</body>
+</html>
